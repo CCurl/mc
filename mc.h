@@ -23,6 +23,7 @@
 #define MAX_CALL_FIXUPS MAX_NODES
 #define MAX_LOCALS             32
 #define MAX_PARAMETERS         32
+#define MAX_PINNED              3  // register locals per function: ebx, esi, edi
 #define STACK_BYTES        65536 // Size of the stack, which grows down from the top of memory
 
 // One memory image holds the globals, then the code, then the stack. Addresses start at LOAD_BASE,
@@ -44,14 +45,14 @@
 // ---------------------------------------------------------------------------
 // For the lexer and the parser ...
 enum { DO_SYM, ELSE_SYM, IF_SYM, WHILE_SYM, VOID_SYM, INT_SYM,  //  0 ->  5
-    CHAR_SYM, RETURN_SYM, CONST_SYM,                            //  6 ->  8
-    LBRA, RBRA, LPAR, RPAR, PLUS,                               //  9 -> 13
-    MINUS, STAR, SLASH, MODULO,                                 // 14 -> 17
-    LESS, GRT, SEMI, EQUAL, EQ_SYM, NE_SYM,                     // 18 -> 23
-    INT, ID, EOI, LBRACKET, RBRACKET, COMMA,                    // 24 -> 29
-	CHAR_LITERAL, STRING_LITERAL, PLUS_PLUS, MINUS_MINUS,       // 30 -> 33
-    LESS_EQ, GRT_EQ, AMP, PIPE, CARET, TILDE,                   // 34 -> 39
-    LSHIFT, RSHIFT, AND_AND, OR_OR                              // 40 -> 43
+    CHAR_SYM, RETURN_SYM, CONST_SYM, REGISTER_SYM,              //  6 ->  9
+    LBRA, RBRA, LPAR, RPAR, PLUS,                               // 10 -> 14
+    MINUS, STAR, SLASH, MODULO,                                 // 15 -> 18
+    LESS, GRT, SEMI, EQUAL, EQ_SYM, NE_SYM,                     // 19 -> 24
+    INT, ID, EOI, LBRACKET, RBRACKET, COMMA,                    // 25 -> 30
+	CHAR_LITERAL, STRING_LITERAL, PLUS_PLUS, MINUS_MINUS,       // 31 -> 34
+    LESS_EQ, GRT_EQ, AMP, PIPE, CARET, TILDE,                   // 35 -> 40
+    LSHIFT, RSHIFT, AND_AND, OR_OR                              // 41 -> 44
 };
 
 enum { TYPE_INT, TYPE_BYTE, TYPE_CHARPTR, TYPE_INTPTR };
@@ -92,8 +93,9 @@ struct function_s {
     int numLocals;
     char localNames[MAX_LOCALS][ID_NAME_LENGTH];
     int localTypes[MAX_LOCALS];
-    int localIsArray[MAX_LOCALS];  // an array alias, whose frame slot holds the address of the array it names
     int localInScope[MAX_LOCALS];  // cleared when the block that declared the local ends
+    int localReg[MAX_LOCALS];      // the register holding a 'register' local, or 0 if it lives in the frame
+    int numPinned;                 // number of 'register' locals in the function
 };
 
 struct call_fixup_s { int operand; int functionIndex; };
@@ -120,6 +122,7 @@ enum {
     X_MOV_RM_R = 0x89,      // mov r/m, reg
     X_MOV_R_RM = 0x8B,      // mov reg, r/m
     X_CDQ = 0x99,           // edx = sign of eax
+    X_MOV_RM_IMM32 = 0xC7,  // ModRM reg field /0 = mov r/m, imm32; imm32 follows
     X_GRP1_RM_IMM32 = 0x81, // ModRM reg field /0 = add, /5 = sub; imm32 follows
     X_GRP2_RM_IMM8 = 0xC1,  // ModRM reg field /4 = shl; imm8 follows
     X_GRP2_RM_CL = 0xD3,    // ModRM reg field /4 = shl, /7 = sar; count in cl

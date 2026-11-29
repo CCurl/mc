@@ -6,13 +6,13 @@
 // Strings are char arrays. Format:
 // The characters, then a 0.
 int strlen(char *text) {
-    int n = 0;
+    register int n = 0;
     while (text[n]) { n++; }
     return n;
 }
 
 int strcatc(char *txt, int c) {
-    int len = strlen(txt);
+    register int len = strlen(txt);
     txt[len] = c; txt[len+1] = 0;
 }
 

@@ -20,17 +20,17 @@ flowchart LR
 
 ## Source layout
 
-- `mc.c`: the compiler, in one file. It holds the lexer (tokenization, the source/include stack, and error reporting), the parser (AST nodes, function and variable tables, global variable storage, and program checks), x86 code generation, call patching, the ELF executable writer (`saveExecutable()`), the code listing, and `main()`.
+- `mc.c`: the compiler, in one file. It holds the lexer (tokenization, the source/include stack, and error reporting), the parser (AST nodes, function and variable tables, global variable storage, and program checks), x86 code generation, call patching, the ELF executable writer (`saveExecutable()`), and `main()`.
 - `mc.h`: shared types, structures, sizes, and defines
-- `mc-vm.c`: the x86 decoder and `run()` interpreter, with `mem[]`, `loadInt()` and `storeInt()`.
-- The code listing: option `-l` writes a disassembly of the generated code to `listing.txt` (`listing()` in `mc.c`). `make test-listing` checks that listing against `listing-expected.txt`.
+- `mc-vm.c`: the x86 decoder and `run()` interpreter, with `mem[]`, `loadInt()` and `storeInt()`. It also holds the disassembler (`disassemble()`) and the code listing (`listing()`).
+- The code listing: option `-l` writes a disassembly of the generated code to `listing.txt` (`listing()` in [mc-vm.c](/home/chris/code/mc/mc-vm.c)). `make test-listing` checks that listing against `listing-expected.txt`.
 - `lib/*.mc`: min-c source libraries included by programs, not C headers. `strcatc` does not check capacity, so the array must have room for the new character and the terminating zero. 
 
 ## 1. Lexer
 
 - `nextCh()` reads from `inputFp` and counts newlines in `lineNumber`.
 - `nextSym()` produces token codes such as `ID`, `INT`, `STRING_LITERAL`, `PLUS_PLUS`, and `RETURN_SYM`. `++` and `--` are single tokens, so `a--b` is a syntax error; write `a - -b`.
-- Keywords are matched against `reservedWords[]`, and each keyword's token value is its index there, so `reservedWords[]` and the `*_SYM` enum in `mc.h` must stay in the same order. Reserved words are `do`, `else`, `if`, `while`, `void`, `int`, `char`, `return`, and `const`. Using `void` is a compile error, since only `int` functions are supported. `syscall` is a built-in name, so a function cannot use it. Only `//` line comments are skipped. Character and string literals support a fixed escape set; any other escaped character stands for itself.
+- Keywords are matched against `reservedWords[]`, and each keyword's token value is its index there, so `reservedWords[]` and the `*_SYM` enum in `mc.h` must stay in the same order. Reserved words are `do`, `else`, `if`, `while`, `void`, `int`, `char`, `return`, `const`, and `register`. Using `void` is a compile error, since only `int` functions are supported. `syscall` is a built-in name, so a function cannot use it. Only `//` line comments are skipped. Character and string literals support a fixed escape set; any other escaped character stands for itself.
 - `#include "path"` is a directive handled in `nextSym()`, which calls `includeFile()` instead of returning a token. `includeFile()` splices the named file's text in place. Paths are opened as written, so they resolve relative to the working directory, not the including file. Each path string is read once. `closeSource()` returns to the includer at EOF.
 - `qFail(cond, msg)` prints `path:line:` before every compile error.
 - The input file is a required command-line argument; see the command line section of `README.md`.
@@ -41,6 +41,7 @@ flowchart LR
 - `const int NAME = <expr>;` and `const char NAME = <expr>;` declare a global scalar constant. The initializer must fold to a constant (other constants may be used). `char` constants are converted like `char` globals, so `const char kB = 300;` is 44. The parser stores the value in a table and `nameNode()` substitutes a `CST` node, so the code generator and the executable need no change and the constant takes no storage. Assignment, `++`/`--`, and indexing of a constant are compile errors, and a local or parameter with the same name shadows it. Constants are global only and must be declared before the code that uses them.
 - `parseFunctionDefinition()` records each function in `functions[]`, including its return type, parameter types and array flags, locals, and body. A prototype (a header ending in `;`) records the same signature without a body. A function's index is assigned on first reference, but a call must follow a prototype or definition of that function.
 - Statements and expressions become `node` structs in the fixed pool `nodes[MAX_NODES]`. Each node has a `kind`, up to three children (`o1`, `o2`, `o3`), and a `val`.
+- A `register int` local is parsed in `statement()` and gets a `localReg[]` entry (`ebx`, `esi`, or `edi`) in `struct function_s`. Its frame slot is still allocated, so local indexes don't change. Only non-pointer, non-array `int` locals qualify, and there are at most `MAX_PINNED` (3) per function.
 - Locals are resolved to frame slots at parse time. Each declaration keeps its own slot. `localIndex()` searches only the locals still in scope, innermost first, and `block()` clears the `localInScope` flags of a block's locals at its `}`. A duplicate is an error only in the same block, or against a parameter in the function body. Parameters use negative `val` (`-index-1`) to distinguish them from globals. Int and char globals both live in `mem[]`, addressed by byte offset. Int scalars and int array elements take 4 bytes, read and written by `loadInt`/`storeInt`; char globals and char array elements take one byte each. The parser records each scalar or array element's `int`/`char` type for conversions and array argument checks.
 - Local slots follow the parameters in a function frame. Their encoded local index includes the function's parameter count; parameter indexes are relative to the start of the frame.
 - Each `statement()` call builds one node tree, for example `IF1`, `WHILE`, `DO`, `SEQ`, `EXPR`, `RETURN_NODE`.
@@ -60,7 +61,7 @@ flowchart LR
 - Parse errors report the line the lexer has reached, which can be one line past the offending token when that token ends a line. Errors found after parsing (validation and code generation, for example a void call used as a value) report the position where parsing stopped, not the offending line.
 - `callArguments()` checks call arity, argument kinds (scalar or array), and array element types against the callee's declared signature. A `char *` parameter accepts a `char *` variable or a char array, and other parameters reject `char *` variables.
 - `char *` variables (`TYPE_CHARPTR`) are 4-byte scalars holding an address. `declaratorType()` consumes the `*` per declarator, so `char *p, q;` makes only `p` a pointer. `int *` variables (`TYPE_INTPTR`) work the same way, and `char **` is a syntax error. `p[i]` and `*e` are both `ARRAY_GET` nodes; `*e` uses index 0. For `p[i]`, `o3` holds the pointer node, and `cElementAddress()` adds the pointer value to the index with no scaling. `isPointerExpr()` is true for a `char *` variable, `++`/`--` on one, or `+`/`-` built left to right from one, with an int operand on the other side (the int may be on the left of `+` only). `isArrayPointerExpr()` covers `buf+n` built from a char array, which stays an int-context address and becomes a `char *` only where one is expected. `checkPointerUses()` and `checkPointerValue()` allow these values as an assignment to a `char *` variable (including 0), as a `char *` or syscall argument, as an index base, as a statement such as `p++;`, and as an operand of a pointer comparison. Pointer arithmetic is a plain 32-bit `ADD`/`SUB` with no scaling for `char *`. For `int *` (`requiresIndexScaling()`), the int operand is scaled by 4, and `++`/`--` step by 4 (`increment()`).
-- `checkArrayRefs()` rejects array references anywhere except as direct array arguments, as operands of `+` or `-`, or as the initializer of a local array alias (`SET` with `val == 1`).
+- `checkArrayRefs()` rejects array references anywhere except as direct array arguments, as operands of `+` or `-`, or as the value stored into a pointer variable (for example `char *p = arr;`).
 - `prog->o1` is set to `main`'s body.
 
 Strings are lexed into `stringValues[]`, then materialized during parsing. `allocateStringLiteral()` reserves anonymous global char storage laid out as `[chars..., 0]` and writes it directly into `mem[]`.
@@ -84,11 +85,13 @@ Each function is emitted in index order. Its shape is:
 ```
 push ebp
 mov ebp, esp
-mov eax, 0       ; then one "push eax" per local, which zeroes the locals
-push eax
+push 0           ; one per local and one per 'register' local, which zeroes them
 ...
+mov [ebp+disp32], ebx   ; save each register used by a 'register' local (ebx, esi, edi)
+mov ebx, 0              ; then zero those registers
 <body>
-mov eax, 0       ; falling off the end returns 0
+mov eax, 0       ; if the body can fall off the end, it returns 0
+mov ebx, [ebp+disp32]   ; epilogue: restore the saved registers
 leave
 ret
 ```
@@ -98,7 +101,8 @@ Instructions used by the generator:
 | Construct | Emitted code |
 |---|---|
 | Constant | `mov eax, imm32` |
-| Parameter or local read or write | `mov eax, [ebp+disp32]` / `mov [ebp+disp32], eax` |
+| Parameter or local read or write | `mov eax, [ebp+disp32]` / `mov [ebp+disp32], eax`. A 'register' local is a register operand instead, for example `mov eax, ebx` / `mov ebx, eax`. |
+| Constant assigned to a variable | `mov dword [ebp+disp32], imm32` (`C7 /0`), or `mov dword [addr32], imm32` for a global `int` or pointer. A `char` global takes the general path. |
 | Global `int` read or write | `mov eax, [addr32]` / `mov [addr32], eax` (absolute address, no base register) |
 | Global `char` read or write | `movzx eax, byte [addr32]` / `mov [addr32], al` |
 | Array element (read) | Evaluate the index into `eax`. For an `int` array, `shl eax, 2`. For a global array, `add eax, imm32` (the base address). For an array passed as a parameter, `mov ecx, eax`, load the base into `eax` from `[ebp+disp32]`, then `add eax, ecx`. Then `mov eax, [eax]`, or `movzx eax, byte [eax]` for `char`. |
@@ -114,8 +118,8 @@ Instructions used by the generator:
 | Byte conversion | `movzx eax, al` |
 | Control flow | `test eax, eax`, then `jz` or `jnz rel32` (`0F 84` / `0F 85`). `while` and `do` use `jmp rel32` for the back edge. Forward targets are holes patched by `fix()`. |
 | Call | Each argument is evaluated and pushed, then `call rel32`, then `add esp, 4*n` to remove the arguments. The result is in `eax`. |
-| Return | Evaluate the value into `eax`, then `leave` and `ret`. A bare `return;` is a compile error. |
-| Built-in `syscall(n, ...)` | `push ebp`, push each argument (padded with zeros to 7), pop into `ebp`, `edi`, `esi`, `edx`, `ecx`, `ebx`, `eax`, `int 0x80`, `pop ebp`. The result is in `eax`. |
+| Return | Evaluate the value into `eax`, restore the saved registers, then `leave` and `ret`. A bare `return;` is a compile error. |
+| Built-in `syscall(n, ...)` | `push ebx`, `esi`, `edi`, `ebp`, push each argument (padded with `push 0` to 7), pop into `ebp`, `edi`, `esi`, `edx`, `ecx`, `ebx`, `eax`, `int 0x80`, `pop ebp`, then `pop edi`, `esi`, `ebx`. The result is in `eax`. |
 | Program end | Entry stub as above |
 
 Notable generation details:
@@ -126,10 +130,11 @@ Notable generation details:
 - Constant-only arithmetic and comparisons are folded at compile time by the parser's `gen()`. Division and modulo by zero are not folded, so they still fail at runtime.
 - Call targets are unknown when the call is emitted, so each call is recorded in `callFixups[]`. `patchCalls()` fills in each `rel32` after all functions are generated.
 - Jump and call displacements are `rel32`, measured from the end of the 4-byte field. `fix()` computes them.
-- Frame layout: a parameter `i` of `n` is at `[ebp+8+4*(n-1-i)]`, because the caller pushes arguments left to right. Local `j` is at `[ebp-4*(j+1)]`.
+- Frame layout: a parameter `i` of `n` is at `[ebp+8+4*(n-1-i)]`, because the caller pushes arguments left to right. Local `j` is at `[ebp-4*(j+1)]`. The saved registers for 'register' locals follow the locals, at `[ebp-4*(numLocals+i+1)]`.
+- 'register' locals (at most three, `int` only) live in `ebx`, `esi`, and `edi`. Their frame slots are still reserved, but the code addresses them as registers. The caller's values are saved in the frame and restored on return. `syscall` saves `ebx`, `esi`, and `edi` because its pops overwrite them.
 - Operands are 4-byte values in little-endian byte order, which is native on x86.
 - Every value is a 32-bit `int`. `char` values are 0..255. Char locals and parameters take a 4-byte slot. Char globals and array elements take one byte of memory.
-- `emit` is a library function in `lib/util.mc`. It calls `syscall(4, 1, ...)` (`write`, number 4, on fd 1), so its output goes to stdout. The VM implements `exit` (1), `read` (3), `write` (4), `open` (5), and `close` (6), using the host's calls and returning `-errno` on failure as the kernel does. `fopen`, `fclose`, `fread`, and `fwrite` in `lib/util.mc` wrap the last four.
+- `emit` is a library function in `lib/io.mc`. It calls `syscall(4, 1, ...)` (`write`, number 4, on fd 1), so its output goes to stdout. The VM implements `exit` (1), `read` (3), `write` (4), `open` (5), `close` (6), and `unlink` (10), returning `-errno` on failure as the kernel does. `fopen`, `fclose`, `fread`, and `fwrite` in `lib/util.mc` wrap `open`, `close`, `read`, and `write`.
 - An array name may be one operand of `+` or `-`, giving an integer address (`name+1` is the address of the second element). The integer operand is scaled by the element size, so for an `int` array `a+1` is 4 bytes past `a`, as in C. Two array operands, or an array on the right of `-`, are errors. Because the result is an integer, it can be passed to `syscall` but not to a parameter declared as an array. Strings are NUL-terminated, so library functions such as `strlen` scan for the zero.
 
 ## 5. The memory image
@@ -154,7 +159,7 @@ String literals are stored in the writable data segment, not in code, so a progr
 
 Running the executable natively uses the kernel's `esp` and stack size, so `STACK_BYTES` and the VM's runtime checks do not apply. An out-of-range access or deep recursion is a segfault, and `INT_MIN / -1` raises SIGFPE instead of `-divide overflow-`. `make test-exe` builds `unit-tests.mc` into an executable, runs it, and checks its output against the VM run.
 
-The `-l` listing gives each instruction's address, its bytes, and its mnemonic, with a label line before each function. The disassembler in [mc.c](/home/chris/code/mc/mc.c) decodes only the encodings the code generator emits. `objdump` reads the same bytes as a cross-check. The executable has no section headers, so take the code from its text segment (the `R E` load segment shown by `readelf -l`) and disassemble it at `CODE_BASE`:
+The `-l` listing gives each instruction's address, its bytes, and its mnemonic, with a label line before each function. The disassembler in [mc-vm.c](/home/chris/code/mc/mc-vm.c) decodes only the encodings the code generator emits. `objdump` reads the same bytes as a cross-check. The executable has no section headers, so take the code from its text segment (the `R E` load segment shown by `readelf -l`) and disassemble it at `CODE_BASE`:
 
 ```
 readelf -l out.exe                  # note the Offset and FileSiz of the R E segment
@@ -181,8 +186,9 @@ Values in `mem[]` are read and written with `loadInt()` and `storeInt()`, which 
 
 - `run()` reads one opcode byte at `pc` and decodes it with a `switch`.
 - Two-byte opcodes start with `0F`: `0F 8x` is a conditional jump, `0F 9x` is `setcc`, `0F AF` is `imul`, and `0F B6` is `movzx`.
+- `C7 /0` is `mov r/m32, imm32`, used for constant stores. It is the only `C7` form the generator emits.
 - Instructions with a ModRM byte are decoded by `decodeModRM()`. One ModRM case handles several operand forms, so the switch needs one case per opcode, not per operand form.
-- Supported ModRM forms are `[reg]` (mod 00), `[disp32]` (mod 00, rm 101), `[reg+disp32]` (mod 10), and register-direct (mod 11). SIB (rm 100) and `disp8` (mod 01) are rejected with `-unsupported x86 addressing-`. The generator does not emit them.
+- Supported ModRM forms are `[reg]` (mod 00), `[disp32]` (mod 00, rm 101), `[reg+disp32]` (mod 10), and register-direct (mod 11). SIB (rm 100) and `disp8` (mod 01) are rejected with an `-unsupported x86 addressing-` error that names the form. The generator does not emit them.
 - Byte-register operands are limited to `al`, `cl`, `dl`, and `bl` (registers 0 to 3). Others are rejected.
 
 ### Calls and returns
@@ -200,11 +206,11 @@ Values in `mem[]` are read and written with `loadInt()` and `storeInt()`, which 
 - `eax = 4` is `write`. Any fd is passed to the host's `write`, so the bytes go to that descriptor.
 - `eax = 5` is `open`, `eax = 6` is `close`, and `eax = 10` is `unlink`. Each goes to the host with the same arguments.
 
-Any other call stops with `-unsupported system call-`. Syscall numbers are the Linux i386 ones. A native executable from `-o` makes the same `int 0x80` calls directly to the kernel.
+Any other call stops with `-unsupported system call N-`, where N is the number in `eax`. Syscall numbers are the Linux i386 ones. A native executable from `-o` makes the same `int 0x80` calls directly to the kernel.
 
 ### Runtime checks
 
-- Every load and store checks its address against `LOAD_BASE` .. `STACK_TOP`, so an out-of-range access fails with `-bad memory address-`. The check covers wild pointers into code or the stack, which a bad array index can now reach. Instruction fetches are checked too.
+- Every load and store checks its address against `LOAD_BASE` .. `STACK_TOP`, so an address outside the memory image fails with `-bad memory address N-`. That range includes the code and stack, so a wild pointer into them is not caught. Instruction fetches are checked against the same range.
 - `esp` may not drop below `CODE_TOP`, so a runaway recursion fails with `-stack overflow-`.
 - `idiv` stops on a zero divisor with `-divide by zero-`, which covers both `/` and `%`. It also checks for quotient overflow (`-divide overflow-`).
 - Unsupported instructions, operands, condition codes, and system calls stop with a message that names the opcode or field.
@@ -228,4 +234,5 @@ Any other call stops with `-unsupported system call-`. Syscall numbers are the L
   - `MAX_PARAMETERS` is 32 per function.
   - `STACK_BYTES` is 65536 bytes of stack, shared by the call frames and the pushed operands.
 
-- **Local variables.** Locals are scalars, or array aliases: `char p[] = name;` (or `int xi[] = intArray;`) makes a local name an existing array of the same element type. The alias's frame slot holds the array's address, so writes through it change the original. An alias must be initialized from an array name, with no `+` or `-`, and it cannot be a global. Local arrays with their own storage are not supported.
+- **Local variables.** Locals are scalars only. A local array declaration (`char p[] = ...;`) is rejected with `-local array initialization not supported-`, so arrays must be global or passed as parameters.
+- **Register locals.** At most `MAX_PINNED` (3) `register int` locals per function, and they must be non-pointer, non-array `int`s.

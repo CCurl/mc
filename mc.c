@@ -8,7 +8,8 @@
 // -------------------------------------------------
 // Lexer for min-c
 // -------------------------------------------------
-char *reservedWords[] = { "do", "else", "if", "while", "void", "int", "char", "return", "const", NULL };
+char *reservedWords[] = { "do", "else", "if", "while", "void", "int", "char", "return", "const", "register", NULL };
+int pinnedRegs[MAX_PINNED] = { EBX, ESI, EDI };  // callee-saved registers that hold 'register' locals
 
 FILE *inputFp = NULL;
 int ch = ' ', sym, intVal;
@@ -369,7 +370,7 @@ int arrayIndex(const char *name) {
     int local = localIndex(name);
     if (local >= 0) {
         struct function_s *function = &functions[currentFunction];
-        qFail(!function->localIsArray[local], "-local variable %s is not an array-\n", name);
+        qFail(1, "-local variable %s is not an array-\n", name);
         return -(function->numParameters + local) - 1;
     }
     int parameter = parameterIndex(name);
@@ -813,7 +814,9 @@ node *block(node *x);
 // Parses one statement, including local declarations.
 node *statement() {
   node *x = NULL;
-  if ((sym == INT_SYM || sym == CHAR_SYM) && currentFunction >= 0) {
+  if ((sym == INT_SYM || sym == CHAR_SYM || sym == REGISTER_SYM) && currentFunction >= 0) {
+      int pinned = sym == REGISTER_SYM;
+      if (pinned) { nextSym(); qFail(sym != INT_SYM, "-register applies to int locals only-"); }
       int baseType = keywordType(sym);
       nextSym();
       x = newNode(EMPTY);
@@ -825,6 +828,13 @@ node *statement() {
           struct function_s *function = &functions[currentFunction];
           qFail(function->numLocals >= MAX_LOCALS, "-too many local variables-");
           int local = function->numLocals;
+          if (pinned) {
+              qFail(localType != TYPE_INT, "-register applies to int locals only-");
+              qFail(function->numPinned >= MAX_PINNED, "-too many register locals-");
+              function->localReg[local] = pinnedRegs[function->numPinned++];
+          } else {
+              function->localReg[local] = 0;
+          }
           if (sym == LBRACKET) {
               qFail(isPointerType(localType), "-arrays of pointers are not supported-");
               nextSym();
@@ -837,7 +847,6 @@ node *statement() {
           }
           strcpy(function->localNames[local], name);
           function->localTypes[local] = localType;
-          function->localIsArray[local] = 0;
           function->localInScope[local] = 1;
           function->numLocals++;
           if (sym == EQUAL) {
@@ -1254,7 +1263,16 @@ void rr(int opcode, int reg, int rm) { g(opcode); g(0xC0 | (reg << 3) | rm); }
 void ri(int opcode, int ext, int rm, int imm) { rr(opcode, ext, rm); g4(imm); }
 void movzxAl() { g(X_ESCAPE); rr(X_MOVZX_R_RM8, EAX, EAX); }
 void int80() { g(X_INT); g(0x80); } // The Linux system call interrupt.
-void modrmFrame(int reg, int slot) { g(0x80 | (reg << 3) | EBP); g4(slotDisp(slot)); }
+void modrmEbp(int reg, int disp) { g(0x80 | (reg << 3) | EBP); g4(disp); }
+// The register holding a local slot, or 0 if the slot lives in the frame.
+int pinnedReg(int slot) {
+    return slot < curFunction->numParameters ? 0 : curFunction->localReg[slot - curFunction->numParameters];
+}
+void modrmFrame(int reg, int slot) {
+    int preg = pinnedReg(slot);
+    if (preg) { g(0xC0 | (reg << 3) | preg); }
+    else { modrmEbp(reg, slotDisp(slot)); }
+}
 void modrmAbs(int reg, int addr) { g((reg << 3) | 5); g4(addr); }  // mod=00, rm=101 means disp32
 void modrmIndirect(int reg, int base) { g((reg << 3) | base); }
 
@@ -1417,8 +1435,10 @@ void cCall(node *x) {
     if (n > 0) { ri(X_GRP1_RM_IMM32, 0, ESP, 4 * n); }
 }
 
-// Emits syscall(n, a1..a6). ebp carries a6, so it is saved and restored around the call. Unused arguments are zero.
+// Emits syscall(n, a1..a6). ebp carries a6, so it is saved and restored around the call. The kernel and the pops
+// below clobber ebx, esi, and edi, so those are saved too. Unused arguments are zero.
 void cSyscall(node *args) {
+    g(X_PUSH + EBX); g(X_PUSH + ESI); g(X_PUSH + EDI);
     g(X_PUSH + EBP);
     int n = 0;
     for (node *a = args; a; a = a->o2, n++) { pushArg(a->o1); }
@@ -1427,6 +1447,7 @@ void cSyscall(node *args) {
     g(X_POP + ECX); g(X_POP + EBX); g(X_POP + EAX);
     int80();
     g(X_POP + EBP);
+    g(X_POP + EDI); g(X_POP + ESI); g(X_POP + EBX);
 }
 
 // True if x can be loaded straight into a register: a constant or an int variable.
@@ -1558,10 +1579,20 @@ void cElementStore(node *x) {
     modrmIndirect(EAX, ECX);
 }
 
+// Stores the constant v into variable t with one instruction (mov r/m32, imm32).
+void storeImm(node *t, int v) {
+    g(X_MOV_RM_IMM32);
+    if (isSlot(t)) { modrmFrame(0, slotOf(t)); } else { modrmAbs(0, t->val); }
+    g4(v);
+}
+
 // Evaluates x for its side effects. A value that x leaves in eax is simply overwritten by the next expression.
 void cEffect(node *x) {
     switch (x->kind) {
-        case SET: cExpr(x->o1->type == TYPE_BYTE && !isSlot(x->o1) ? unconvertedByte(x->o2) : x->o2); storeVar(x->o1); break;
+        case SET:
+            if (x->o2->kind == CST && (isSlot(x->o1) || x->o1->type != TYPE_BYTE)) { storeImm(x->o1, x->o2->val); break; }
+            cExpr(x->o1->type == TYPE_BYTE && !isSlot(x->o1) ? unconvertedByte(x->o2) : x->o2); storeVar(x->o1);
+            break;
         case PRE_INC: case POST_INC: cIncrement(x, 0); break;
         case ARRAY_SET: cElementStore(x); break;
         case FUNC_CALL:
@@ -1600,8 +1631,14 @@ int condJump(node *x, int whenTrue) {
     return hole();
 }
 
-// Tears down the frame and returns to the caller. The caller removes the arguments.
-void epilogue() { g(X_LEAVE); g(X_RET); }
+// The ebp displacement of the save slot for the i-th pinned register, below the locals.
+int savedDisp(int i) { return -INT_SIZE * (curFunction->numLocals + i + 1); }
+
+// Restores the pinned registers saved by the prologue, then tears down the frame and returns to the caller. The caller removes the arguments.
+void epilogue() {
+    for (int i = 0; i < curFunction->numPinned; i++) { g(X_MOV_R_RM); modrmEbp(pinnedRegs[i], savedDisp(i)); }
+    g(X_LEAVE); g(X_RET);
+}
 
 // Emits statement x. A statement leaves the stack as it found it.
 void cStmt(node *x) {
@@ -1670,7 +1707,9 @@ void c(node *prog) {
         f->address = here;
         g(X_PUSH + EBP);
         rr(X_MOV_RM_R, ESP, EBP);
-        for (int j = 0; j < f->numLocals; j++) { pushImm(0); }
+        for (int j = 0; j < f->numLocals + f->numPinned; j++) { pushImm(0); }
+        for (int j = 0; j < f->numPinned; j++) { g(X_MOV_RM_R); modrmEbp(pinnedRegs[j], savedDisp(j)); }
+        for (int j = 0; j < f->numPinned; j++) { movImm(pinnedRegs[j], 0); }
         cStmt(f->body);
         if (canFallThrough(f->body)) {
             movImm(EAX, 0);

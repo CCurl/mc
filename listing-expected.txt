@@ -18,36 +18,34 @@ main:
 08448022  89 E5                          mov ebp, esp
 08448024  68 00 00 00 00                 push 0
 08448029  68 00 00 00 00                 push 0
-0844802E  B8 00 00 00 00                 mov eax, 0
-08448033  89 85 FC FF FF FF              mov [ebp-4], eax
-08448039  B8 00 00 00 00                 mov eax, 0
-0844803E  89 85 F8 FF FF FF              mov [ebp-8], eax
-08448044  8B 85 FC FF FF FF              mov eax, [ebp-4]
-0844804A  B9 03 00 00 00                 mov ecx, 3
-0844804F  39 C8                          cmp eax, ecx
-08448051  0F 8D 53 00 00 00              jge 084480AA
-08448057  8B 85 FC FF FF FF              mov eax, [ebp-4]
-0844805D  C1 E0 02                       shl eax, 2
-08448060  81 C0 F0 7F 44 08              add eax, 138706928
-08448066  50                             push eax
-08448067  8B 85 FC FF FF FF              mov eax, [ebp-4]
-0844806D  50                             push eax
-0844806E  E8 9B FF FF FF                 call twice
-08448073  81 C4 04 00 00 00              add esp, 4
-08448079  59                             pop ecx
-0844807A  89 01                          mov [ecx], eax
-0844807C  8B 85 F8 FF FF FF              mov eax, [ebp-8]
-08448082  50                             push eax
-08448083  8B 85 FC FF FF FF              mov eax, [ebp-4]
-08448089  C1 E0 02                       shl eax, 2
-0844808C  81 C0 F0 7F 44 08              add eax, 138706928
-08448092  8B 00                          mov eax, [eax]
-08448094  89 C1                          mov ecx, eax
-08448096  58                             pop eax
-08448097  01 C8                          add eax, ecx
-08448099  89 85 F8 FF FF FF              mov [ebp-8], eax
-0844809F  FF 85 FC FF FF FF              inc dword [ebp-4]
-084480A5  E9 9A FF FF FF                 jmp 08448044
-084480AA  8B 85 F8 FF FF FF              mov eax, [ebp-8]
-084480B0  C9                             leave
-084480B1  C3                             ret
+0844802E  C7 85 FC FF FF FF 00 00 00 00  mov dword [ebp-4], 0
+08448038  C7 85 F8 FF FF FF 00 00 00 00  mov dword [ebp-8], 0
+08448042  8B 85 FC FF FF FF              mov eax, [ebp-4]
+08448048  B9 03 00 00 00                 mov ecx, 3
+0844804D  39 C8                          cmp eax, ecx
+0844804F  0F 8D 53 00 00 00              jge 084480A8
+08448055  8B 85 FC FF FF FF              mov eax, [ebp-4]
+0844805B  C1 E0 02                       shl eax, 2
+0844805E  81 C0 F0 7F 44 08              add eax, 138706928
+08448064  50                             push eax
+08448065  8B 85 FC FF FF FF              mov eax, [ebp-4]
+0844806B  50                             push eax
+0844806C  E8 9D FF FF FF                 call twice
+08448071  81 C4 04 00 00 00              add esp, 4
+08448077  59                             pop ecx
+08448078  89 01                          mov [ecx], eax
+0844807A  8B 85 F8 FF FF FF              mov eax, [ebp-8]
+08448080  50                             push eax
+08448081  8B 85 FC FF FF FF              mov eax, [ebp-4]
+08448087  C1 E0 02                       shl eax, 2
+0844808A  81 C0 F0 7F 44 08              add eax, 138706928
+08448090  8B 00                          mov eax, [eax]
+08448092  89 C1                          mov ecx, eax
+08448094  58                             pop eax
+08448095  01 C8                          add eax, ecx
+08448097  89 85 F8 FF FF FF              mov [ebp-8], eax
+0844809D  FF 85 FC FF FF FF              inc dword [ebp-4]
+084480A3  E9 9A FF FF FF                 jmp 08448042
+084480A8  8B 85 F8 FF FF FF              mov eax, [ebp-8]
+084480AE  C9                             leave
+084480AF  C3                             ret

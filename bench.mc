@@ -5,9 +5,10 @@
 int mil(int x) { return x * 1000 * 1000; }
 
 int whileBench(int sz) {
-    int i = mil(sz);
+    register int i = mil(sz);
     print("while ("); printNum(i, 10); print(") ...");
     do { i--; } while (i);
+    return i;
 }
 
 int fib(int n) {

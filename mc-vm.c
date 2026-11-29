@@ -208,6 +208,11 @@ int run() {
                 c.reg[m.reg] = getRM(&c, &m);
                 break;
             }
+            case X_MOV_RM_IMM32: {
+                struct modrm_s m = decodeModRM(&c);
+                setRM(&c, &m, fetch32(&c));
+                break;
+            }
             case X_CDQ:
                 c.reg[EDX] = c.reg[EAX] < 0 ? -1 : 0;
                 break;
@@ -448,6 +453,10 @@ int disassemble(int addr, char *text) {
             n = disassembleModRM(addr + 1, &reg, rm, 0, "");
             sprintf(text, "mov %s, %s", reg32Names[reg], rm);
             return 1 + n;
+        case X_MOV_RM_IMM32:
+            n = disassembleModRM(addr + 1, &reg, rm, 0, "dword ");
+            sprintf(text, "mov %s, %d", rm, loadInt(addr + 1 + n));
+            return 1 + n + 4;
         case X_CDQ:
             sprintf(text, "cdq");
             return 1;

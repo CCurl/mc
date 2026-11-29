@@ -944,6 +944,29 @@ int abcdefghijklmnopqrstuvw(int x) { return x + 1; }
 char bothForms1(char *a, char *b) { return *a + b[1]; }
 int  bothForms2(char *a, char *b) { return a[1] + *b; }
 
+int regSum(int n) {
+    register int i = 0;
+    register int s = 0;
+    while (i < n) { i++; s = s + i; }
+    return s;
+}
+int regZero() { register int z; return z + 1; }
+int regCallee(int v) { register int q = v * 2; return q; }
+int regCaller(int v) { register int a = 5; int t = regCallee(v); return a * 100 + t; }
+int regAcrossSyscall() {
+    register int a = 11;
+    register int b = 22;
+    register int c = 33;
+    return syscall(4, 1, pBuf, 0, 0, 0, 0) + a + b + c;
+}
+
+int testRegisterLocals() {
+    check("register locals in a loop", regSum(10) == 55);
+    check("register local starts at 0", regZero() == 1);
+    check("register survives a call to a function that uses one", regCaller(3) == 506);
+    check("register locals survive a syscall", regAcrossSyscall() == 66);
+}
+
 // Forms the other tests don't reach: a 23-character name, falling off the end, else-if, a pointer on the right of +, and a 7-argument syscall.
 int testSupportedForms() {
     char *p = pBuf;
@@ -976,6 +999,7 @@ int main() {
     testEmit();
     testSyscall();
     testSupportedForms();
+    testRegisterLocals();
     testFileIO();
     testLocalAlias();
     testPointers();

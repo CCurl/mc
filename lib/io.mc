@@ -12,7 +12,7 @@ int emit(int c) {
 }
 
 int print(char *str) {
-    int len = 0;
+    register int len = 0;
     while (str[len]) { len++; }
     syscall(4, 1, str, len);
 }
