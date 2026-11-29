@@ -45,14 +45,14 @@
 // ---------------------------------------------------------------------------
 // For the lexer and the parser ...
 enum { DO_SYM, ELSE_SYM, IF_SYM, WHILE_SYM, VOID_SYM, INT_SYM,  //  0 ->  5
-    CHAR_SYM, RETURN_SYM, CONST_SYM, REGISTER_SYM,              //  6 ->  9
-    LBRA, RBRA, LPAR, RPAR, PLUS,                               // 10 -> 14
-    MINUS, STAR, SLASH, MODULO,                                 // 15 -> 18
-    LESS, GRT, SEMI, EQUAL, EQ_SYM, NE_SYM,                     // 19 -> 24
-    INT, ID, EOI, LBRACKET, RBRACKET, COMMA,                    // 25 -> 30
-	CHAR_LITERAL, STRING_LITERAL, PLUS_PLUS, MINUS_MINUS,       // 31 -> 34
-    LESS_EQ, GRT_EQ, AMP, PIPE, CARET, TILDE,                   // 35 -> 40
-    LSHIFT, RSHIFT, AND_AND, OR_OR                              // 41 -> 44
+    CHAR_SYM, RETURN_SYM, CONST_SYM, REGISTER_SYM, FOR_SYM,     //  6 - 10
+    LBRA, RBRA, LPAR, RPAR, PLUS,                               // 11 -> 15
+    MINUS, STAR, SLASH, MODULO,                                 // 16 -> 19
+    LESS, GRT, SEMI, EQUAL, EQ_SYM, NE_SYM,                     // 20 -> 25
+    INT, ID, EOI, LBRACKET, RBRACKET, COMMA,                    // 26 -> 31
+	CHAR_LITERAL, STRING_LITERAL, PLUS_PLUS, MINUS_MINUS,       // 32 -> 35
+    LESS_EQ, GRT_EQ, AMP, PIPE, CARET, TILDE,                   // 36 -> 41
+    LSHIFT, RSHIFT, AND_AND, OR_OR                              // 42 -> 45
 };
 
 enum { TYPE_INT, TYPE_BYTE, TYPE_CHARPTR, TYPE_INTPTR };

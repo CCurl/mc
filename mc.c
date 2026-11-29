@@ -8,7 +8,7 @@
 // -------------------------------------------------
 // Lexer for min-c
 // -------------------------------------------------
-char *reservedWords[] = { "do", "else", "if", "while", "void", "int", "char", "return", "const", "register", NULL };
+char *reservedWords[] = { "do", "else", "if", "while", "void", "int", "char", "return", "const", "register", "for", NULL };
 int pinnedRegs[MAX_PINNED] = { EBX, ESI, EDI };  // callee-saved registers that hold 'register' locals
 
 FILE *inputFp = NULL;
@@ -220,6 +220,7 @@ void nextSym() {
             while (reservedWords[sym] != NULL && strcmp(reservedWords[sym], idName) != 0) { sym++; }
             if (reservedWords[sym] == NULL) { sym = ID; }
             if (sym == VOID_SYM) { qFail(1, "-void is not supported-"); }
+            if (sym == FOR_SYM) { qFail(1, "-for is not supported-"); }
         } else { qFail(1, "-ch '%c' expected to be alpha-\n", ch); }
         break;
     }

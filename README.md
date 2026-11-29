@@ -22,7 +22,7 @@ The grammar of min-c in EBNF:
 <var_decl>     ::= <id> [ "[" <int> "]" ]
                  | <id> "=" <constant_expr>
                  | "*" <id>
-                 | "*" <id> "=" ( "0" | <id> | <string> )   (a pointer global's initializer; <string> only for char *)
+                 | "*" <id> "=" ( "0" | <id> | <string> )   (initializer for a pointer global; <string> only for char *)
                  | <id> "[" [ <int> ] "]" "=" <string>
 <const_def>    ::= "const" ("int" | "char") <id> "=" <constant_expr> ";"   (scalar only; a constant name is replaced by its value, and cannot be assigned, incremented, or indexed)
 <statement>    ::= <local_decl>
@@ -84,7 +84,7 @@ The grammar of min-c in EBNF:
 - `#include "file"` is handled by the lexer. It splices the file in place, and each include path string is read once.
 - `main` must be defined exactly once, as an `int` function with no parameters.
 - Functions must be declared (prototype or definition) before they are called. Functions cannot return pointers.
-- Reserved words: `do`, `else`, `if`, `while`, `void`, `int`, `char`, `return`, `const`, `register`. Using `void` is a compile error.
+- Reserved words: `do`, `else`, `if`, `while`, `void`, `int`, `char`, `return`, `const`, `register`, `for`. Using `void` or `for` is a compile error, since neither is supported.
 - `register int x;` in a function keeps `x` in a register (`ebx`, `esi`, or `edi`) instead of the frame. Only non-pointer, non-array `int` locals qualify, and a function may have at most 3. The register is zeroed on entry and restored on return, so callers see no change.
 - `syscall` is a built-in intrinsic, so it cannot name a function. `syscall(n, a1, ..., a6)` takes 1 to 7 arguments, loads them into `eax`, `ebx`, `ecx`, `edx`, `esi`, `edi`, `ebp`, and runs `int 0x80`. `ebx`, `esi`, `edi`, and `ebp` are saved and restored around the call.
 - `emit(int value)` is a library function in `lib/io.mc`. It calls `syscall` to write the low byte to stdout.
