@@ -4,10 +4,11 @@
 
 int mil(int x) { return x * 1000 * 1000; }
 
-void whileBench(int sz) {
-    int i = mil(sz);
+int whileBench(int sz) {
+    register int i = mil(sz);
     print("while ("); printNum(i, 10); print(") ...");
     do { i--; } while (i);
+    return i;
 }
 
 int fib(int n) {
@@ -32,7 +33,7 @@ int whileRet() {
 }
 
 int main() {
-    whileBench(200); cr();
+    whileBench(1000); cr();
     print("fib(30): ");  printNum(fib(30), 10); cr();
     print("fact(14): "); printNum(fact(14), 10); cr();
     // whileRet();
